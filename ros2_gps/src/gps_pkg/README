@@ -1,4 +1,3 @@
-```markdown
 # ros2_gps — ROS 2 GPS & Localization Workspace
 
 ROS 2 Humble workspace containing the `gps_pkg` Python package (`ament_python`) for outdoor security patrol robot localization using EKF, sensor serial acquisition, and offline map visualization.
