@@ -1,0 +1,102 @@
+```markdown
+# ros2_gps — ROS 2 GPS & Localization Workspace
+
+ROS 2 Humble workspace containing the `gps_pkg` Python package (`ament_python`) for outdoor security patrol robot localization using EKF, sensor serial acquisition, and offline map visualization.
+
+## Workspace Structure
+
+```text
+ros2_gps/
+└── src/
+    └── gps_pkg/
+        ├── package.xml
+        ├── setup.py
+        ├── setup.cfg
+        ├── resource/
+        │   └── gps_pkg
+        ├── test/
+        ├── leaflet/
+        │   └── leaflet.css
+        └── gps_pkg/
+            ├── custom_ekf.py      # Custom Extended Kalman Filter implementation
+            ├── readserial.py      # Serial data acquisition from microcontroller/sensors
+            ├── odomdummy.py       # Odometry publisher node (/odom_roda)
+            ├── mappp.py           # Offline Leaflet map & trajectory visualization GUI
+            ├── leaflet/           # Local Leaflet JS/CSS assets
+            ├── tiles/             # Offline map tiles (zoom levels 15–19)
+            └── hasil_banding/     # Evaluation results (metrik.csv, trajektori.png, waktu.png)
+
+```
+
+## Build & Setup
+
+```bash
+cd ~/Security-Patrol-Robot-Navigation-System/ros2_gps
+colcon build --packages-select gps_pkg
+source install/setup.bash
+
+```
+
+## Main Scripts & Modules
+
+* **`custom_ekf.py`**: Performs Extended Kalman Filter sensor fusion for position and heading estimation.
+* **`readserial.py`**: Reads and parses incoming serial telemetry from the embedded microcontroller.
+* **`odomdummy.py`**: Publishes wheel odometry data (`/odom_roda`) for localization testing.
+* **`mappp.py`**: Displays real-time and recorded trajectories over offline map tiles using Leaflet.
+
+```
+
+Kalau mau langsung bikin filenya lewat terminal tanpa buka editor, jalankan ini:
+
+```bash
+cat << 'EOF' > ~/Security-Patrol-Robot-Navigation-System/ros2_gps/README.md
+# ros2_gps — ROS 2 GPS & Localization Workspace
+
+ROS 2 Humble workspace containing the `gps_pkg` Python package (`ament_python`) for outdoor security patrol robot localization, sensor serial acquisition, and offline map visualization.
+
+## Workspace Structure
+
+```text
+ros2_gps/
+└── src/
+    └── gps_pkg/
+        ├── package.xml
+        ├── setup.py
+        ├── setup.cfg
+        ├── resource/
+        │   └── gps_pkg
+        ├── test/
+        ├── leaflet/
+        │   └── leaflet.css
+        └── gps_pkg/
+            ├── custom_ekf.py      # Custom Extended Kalman Filter implementation
+            ├── readserial.py      # Serial data acquisition from microcontroller/sensors
+            ├── odomdummy.py       # Odometry publisher node (/odom_roda)
+            ├── mappp.py           # Offline Leaflet map & trajectory visualization GUI
+            ├── leaflet/           # Local Leaflet JS/CSS assets
+            ├── tiles/             # Offline map tiles (zoom levels 15–19)
+            └── hasil_banding/     # Evaluation results (metrik.csv, trajektori.png, waktu.png)
+
+```
+
+## Build & Setup
+
+```bash
+cd ~/Security-Patrol-Robot-Navigation-System/ros2_gps
+colcon build --packages-select gps_pkg
+source install/setup.bash
+
+```
+
+## Main Scripts & Modules
+
+* **`custom_ekf.py`**: Performs Extended Kalman Filter sensor fusion for position and heading estimation.
+* **`readserial.py`**: Reads and parses incoming serial telemetry from the embedded microcontroller.
+* **`odomdummy.py`**: Publishes wheel odometry data (`/odom_roda`) for localization testing.
+* **`mappp.py`**: Displays real-time and recorded trajectories over offline map tiles using Leaflet.
+EOF
+cd ~/Security-Patrol-Robot-Navigation-System && git add ros2_gps/README.md && git commit -m "docs: add README for ros2_gps" && git push
+
+```
+
+```
