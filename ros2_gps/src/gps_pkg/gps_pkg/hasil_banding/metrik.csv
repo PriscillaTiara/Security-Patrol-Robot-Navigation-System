@@ -1,0 +1,10 @@
+bagian,metrik,GPS,EKF
+Umum,Durasi log (s),629.3,-
+Umum,Jumlah sampel,3043,13730
+Umum,Panjang lintasan (m),738.9,674.0
+Umum,Kekasaran: RMS selisih kedua (m),0.518,0.102
+Umum,Jarak awal-akhir / loop closure (m),5.21,10.15
+Selisih GPS-EKF,Rata-rata (m),0.97,-
+Selisih GPS-EKF,RMS (m),1.19,-
+Selisih GPS-EKF,Persentil 95 (m),1.96,-
+Selisih GPS-EKF,Maksimum (m),6.16,-

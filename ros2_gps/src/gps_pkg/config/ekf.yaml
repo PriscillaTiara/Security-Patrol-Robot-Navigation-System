@@ -1,0 +1,98 @@
+# ekf.yaml — EKF dengan Odometri Dummy + Covariance Aktif
+ekf_filter_node:
+  ros__parameters:
+    frequency: 30.0
+    sensor_timeout: 0.5
+    two_d_mode: true
+    publish_tf: true
+    print_diagnostics: true
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom
+
+    # IMU: yaw (kompas) + vyaw (gyro Z)
+    imu0: /imu/data_raw
+    imu0_config: [false, false, false,
+                  false, false, true,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_differential: false
+    imu0_relative: false
+    imu0_queue_size: 10
+    imu0_pose_rejection_threshold: 5.0
+
+    # GPS (dari navsat_transform): x, y
+    odom0: /odometry/gps
+    odom0_config: [true,  true,  false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    odom0_differential: false
+    odom0_relative: false
+    odom0_queue_size: 10
+    odom0_pose_rejection_threshold: 3.0 # diperketat agar lebih galak menolak outlier GPS
+
+    # ODOMETRI DUMMY: cuma kecepatan maju (vx)
+    odom1: /odom_roda
+    odom1_config: [false, false, false,
+                   false, false, false,
+                   true,  false, false,
+                   false, false, false,
+                   false, false, false]
+    odom1_differential: false
+    odom1_relative: false
+    odom1_queue_size: 10
+
+    # ─── PROCESS NOISE COVARIANCE (Q Matrix) ───────────────
+    # Menentukan seberapa cepat filter mengizinkan state berubah.
+    # Nilai x dan y diset 0.005 (lebih kecil agar jalur lebih mulus dan tidak liar mengikuti GPS)
+    process_noise_covariance:
+      [0.005, 0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.005, 0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.06, 0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.03, 0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.03, 0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.01,  0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.0,   0.025, 0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.025, 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.04, 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.01, 0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.01, 0.0,  0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.02, 0.0,  0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.01, 0.0,  0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.01, 0.0,
+       0.0,   0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.015]
+
+    # ─── INITIAL ESTIMATE COVARIANCE (P0 Matrix) ───────────
+    # Ketidakpastian awal saat node baru menyala
+    # initial_estimate_covariance:
+    #   [1.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 1.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 1e-9, 0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  1e-9, 0.0,  0.0, 0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  1e-9, 0.0, 0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  1.0, 0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 1.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 1.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 1e-9, 0.0,  0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  1e-9, 0.0,  0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  0.0,  1e-9, 0.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  0.0,  0.0,  1.0, 0.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 1.0, 0.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 1.0, 0.0,
+    #    0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  0.0,  0.0,  0.0, 0.0, 0.0, 1e-9]
+
+navsat_transform:
+  ros__parameters:
+    frequency: 30.0
+    delay: 3.0
+    magnetic_declination_radians: 0.0087
+    yaw_offset: 0.0
+    zero_altitude: true
+    broadcast_utm_transform: false
+    publish_filtered_gps: true
+    use_odometry_yaw: false
