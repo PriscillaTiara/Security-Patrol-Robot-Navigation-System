@@ -1,8 +1,21 @@
-build/
-install/
-log/
-__pycache__/
-*.pyc
-Debug/
-Release/
+# ROS 2 / colcon generated files
+**/build/
+**/install/
+**/log/
+**/__pycache__/
+*.py[cod]
+
+# ROS 2 bag recordings (keep test data local)
+**/rosbag2_*/
+**/*.bag
+**/*.db3
+**/*.mcap
+
+# STM32CubeIDE generated build output
+**/Debug/
+**/Release/
 .metadata/
+
+# Temporary editor files
+*.swp
+*.tmp
