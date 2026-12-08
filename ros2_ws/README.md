@@ -95,18 +95,32 @@ Test the connection in a terminal:
 ping 192.168.0.50
 ```
 
-Wait for repeated replies without timeouts or `Destination Host Unreachable`
-then press `Ctrl+C`. A healthy direct-link test should show `0% packet loss`.
+Wait for repeated replies without timeouts or `Destination Host Unreachable`. Press `Ctrl+C` to stop ping and check the packet-loss summary. A healthy direct-link test should show `0% packet loss`.
 
 If ping fails, check the LAN cable, Wired connection, PC IPv4 address, and STM32 IP in `firmware/stm32/Core/Inc/config.h`. Ping confirms IP reachability; it does not yet confirm that the UDP telemetry is parsed correctly.
 
-## 4. Start the localization workflow
+## 4. Test the UDP bridge (optional, standalone)
 
-After the ping test is stable, launch the current workflow:
+After the ping test is stable, you can test telemetry reception before starting the EKF. Open a terminal and run:
 
 ```bash
 source /opt/ros/humble/setup.bash
-cd <repository-path>/ros2_ws
+cd ~/Security-Patrol-Robot-Navigation-System/ros2_ws
+source install/setup.bash
+ros2 run gps_pkg readserial
+```
+
+Despite its name, `readserial` receives telemetry from the STM32 over UDP port `5001`; it does not read from a USB serial port. It publishes `/gps/fix`, `/imu/data_raw`, and `/odom_roda`. In another terminal, inspect those topics with the commands in the next section. Press `Ctrl+C` to stop this standalone test before launching the complete workflow.
+
+The bridge periodically sends a neutral command packet to the STM32 so telemetry continues. If a non-zero joystick message arrives on `/joy`, it forwards the command to the motor controller. Keep `/joy` inactive during passive localization tests unless you intend to move the robot.
+
+## 5. Start the complete localization workflow
+
+Stop any standalone `readserial` process first. The main launch starts the bridge automatically together with the custom EKF and map GUI:
+
+```bash
+source /opt/ros/humble/setup.bash
+cd ~/Security-Patrol-Robot-Navigation-System/ros2_ws
 source install/setup.bash
 ros2 launch gps_pkg custom_ekf.launch.py
 ```
@@ -115,11 +129,9 @@ This launch file starts the static sensor transforms, `readserial` (UDP telemetr
 
 The launch argument `use_dummy` defaults to `false`. The normal workflow therefore uses real encoder telemetry from `readserial`, not `odomdummy.py`. The dummy node is for simulation/testing only.
 
-**Do not start a second `readserial` process while this launch is running.** The launch already starts it, and a second instance will compete for UDP port `5001`.
+**Do not start another `readserial` process while this launch is running.** It would compete for UDP port `5001`.
 
-The bridge sends a neutral command packet periodically so the STM32 continues sending telemetry. If a non-zero joystick message arrives on `/joy`, the bridge forwards it to the motor controller. Keep `/joy` inactive during passive localization tests unless you intend to move the robot.
-
-## 5. Check sensor and EKF topics
+## 6. Check sensor and EKF topics
 
 Open another terminal and source the workspace:
 
@@ -141,7 +153,7 @@ ros2 topic echo /odometry/filtered
 
 Expected message types are `NavSatFix`, `Imu`, `Odometry`, and `Odometry` respectively.
 
-## 6. How the custom EKF uses the sensors
+## 7. How the custom EKF uses the sensors
 
 - **Wheel odometry:** supplies forward velocity for the prediction step.
 - **BNO08X:** supplies gyro Z for heading prediction and orientation yaw for heading correction.
@@ -163,7 +175,7 @@ The custom launch defaults to `pos_var=16.0`, `yaw_var=0.03`, and `predict_rate=
 
 `launch/gps_ekf.launch.py` and `config/ekf.yaml` belong to an earlier `robot_localization` workflow. They are retained in the repository but are not loaded by `custom_ekf.launch.py`. The current documented command runs the Python implementation in `gps_pkg/custom_ekf.py`.
 
-## 7. Record test data locally (optional)
+## 8. Record test data locally (optional)
 
 ```bash
 ros2 bag record -o localization_test \
