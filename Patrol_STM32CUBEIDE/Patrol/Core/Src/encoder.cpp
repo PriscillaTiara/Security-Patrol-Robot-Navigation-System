@@ -13,33 +13,75 @@ static uint8_t  g_swEncCount = 0;
 
 void Encoder::initHw(TIM_HandleTypeDef *htim, bool invert)
 {
-    htim_ = htim; invert_ = invert; sw_ = false;
-    __HAL_TIM_SET_COUNTER(htim_, 0);
-    HAL_TIM_Encoder_Start(htim_, TIM_CHANNEL_ALL);
+    htim_ = htim;
+    invert_ = invert;
+    sw_ = false;
+
     total_ = 0;
     last16_ = 0;
+
+    if (htim_) {
+        __HAL_TIM_SET_COUNTER(htim_, 0);
+        HAL_TIM_Encoder_Start(htim_, TIM_CHANNEL_ALL);
+    }
 }
 
-void Encoder::initSw(GPIO_TypeDef *port, uint16_t pinA, uint16_t pinB, bool invert)
+void Encoder::initSw(
+    GPIO_TypeDef *port,
+    uint16_t pinA,
+    uint16_t pinB,
+    bool invert
+)
 {
-    port_ = port; pinA_ = pinA; pinB_ = pinB; invert_ = invert; sw_ = true;
-    prev_ = (uint8_t)(((port->IDR & pinA) ? 2U : 0U) | ((port->IDR & pinB) ? 1U : 0U));
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+
+    port_ = port;
+    pinA_ = pinA;
+    pinB_ = pinB;
+    invert_ = invert;
+    sw_ = true;
+
+    prev_ = (uint8_t)(
+        ((port->IDR & pinA) ? 2U : 0U) |
+        ((port->IDR & pinB) ? 1U : 0U)
+    );
+
     swCount_ = 0;
-    if (g_swEncCount < 4U) { g_swEnc[g_swEncCount++] = this; }
+
+    if (g_swEncCount < 4U) {
+        g_swEnc[g_swEncCount++] = this;
+    }
+
+    __DMB();
+
+    if (!primask) {
+        __enable_irq();
+    }
 }
 
 int32_t Encoder::count()
 {
     int32_t c;
+
     if (sw_) {
         c = swCount_;
-    } else {
-        uint16_t now = (uint16_t)__HAL_TIM_GET_COUNTER(htim_);
-        int16_t  d   = (int16_t)(now - last16_);      /* tahan overflow 16-bit */
+    }
+    else if (htim_) {
+        const uint16_t now =
+            (uint16_t)__HAL_TIM_GET_COUNTER(htim_);
+
+        const int16_t d =
+            (int16_t)(uint16_t)(now - last16_);
+
         last16_ = now;
         total_ += d;
         c = total_;
     }
+    else {
+        c = 0;
+    }
+
     return invert_ ? -c : c;
 }
 

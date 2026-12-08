@@ -23,6 +23,7 @@ from rclpy.node import Node
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Imu, NavSatFix, NavSatStatus
 from std_msgs.msg import Float32
+from sensor_msgs.msg import Joy
 
 G = 9.80665
 IMU_ACCEL_LSB_PER_G = 16384.0     # sama dengan protocol.h
@@ -117,16 +118,20 @@ class Stm32Publisher(Node):
         self.declare_parameter('stm_ip', '192.168.0.50')
         self.declare_parameter('cmd_port', 5000)
         self.declare_parameter('telem_port', 5001)
-        self.declare_parameter('wheel_radius', 0.0)          # meter, WAJIB diisi untuk odometry
-        self.declare_parameter('track_width', 0.0)           # meter (kiri-kanan), WAJIB diisi
+        self.declare_parameter('wheel_radius', 0.1365)       # radius ban
+        self.declare_parameter('track_width', 0.53)           # meter (kiri-kanan), WAJIB diisi
         self.declare_parameter('enc_cpr', 7.0 * 4.0 * 19.2)  # hitungan per putaran roda (config.h = 537.6)
         self.declare_parameter('yaw_sign', 1.0)
-        self.declare_parameter('yaw_offset_deg', 0.0)
+        self.declare_parameter('yaw_offset_deg', 77.0)
         self.declare_parameter('pos_var', 32.0)              # kovarians GPS cadangan
         self.declare_parameter('frame_gps', 'gps_link')
         self.declare_parameter('frame_imu', 'imu_link')
         self.declare_parameter('frame_odom', 'odom')
         self.declare_parameter('frame_base', 'base_link')
+        self.declare_parameter('joy_axis_v', 1)        # axis stick maju/mundur
+        self.declare_parameter('joy_axis_w', 0)        # axis stick kiri/kanan
+        self.declare_parameter('joy_deadzone', 0.12)   # sama dengan input.cpp
+        self.declare_parameter('cmd_timeout', 0.5)     # detik; lewat ini robot dihentikan
 
         self.pub_gps = self.create_publisher(NavSatFix, '/gps/fix', 10)
         self.pub_hdop = self.create_publisher(Float32, '/gps/hdop', 10)
@@ -147,6 +152,10 @@ class Stm32Publisher(Node):
         self._last_gps_seq = None
         self._cmd_seq = 0
         self._t_last_rx = 0.0
+        self._cmd_v = 0.0
+        self._cmd_w = 0.0
+        self._t_cmd = 0.0
+        self.create_subscription(Joy, '/joy', self._on_joy, 10)
 
         self.create_timer(0.005, self._poll)        # ambil paket yang masuk
         self.create_timer(0.02, self._keepalive)    # kirim perintah "diam" agar STM32 terus kirim telemetri
@@ -154,8 +163,31 @@ class Stm32Publisher(Node):
         self.get_logger().info(f'stm32_publisher aktif, mendengar UDP :{port}')
 
     # ---------------------------------------------------------------- jaringan
+    def _on_joy(self, msg):
+        av = self.get_parameter('joy_axis_v').value
+        aw = self.get_parameter('joy_axis_w').value
+        dz = self.get_parameter('joy_deadzone').value
+        if len(msg.axes) <= max(av, aw):
+            return
+
+        def shape(a):                      # sama dengan axisNorm() di input.cpp
+            if abs(a) < dz:
+                return 0.0
+            s = (abs(a) - dz) / (1.0 - dz)
+            return s if a > 0 else -s
+
+        self._cmd_v = shape(msg.axes[av])  # stick atas = maju (+)
+        self._cmd_w = shape(msg.axes[aw])  # stick kiri = putar kiri (+)
+        self._t_cmd = time.monotonic()
+
     def _keepalive(self):
-        pkt = bytearray(CMD.pack(0xAA, 0x55, self._cmd_seq & 0xFF, 0, 0, 0, 0))
+        fresh = (time.monotonic() - self._t_cmd) < self.get_parameter('cmd_timeout').value
+        v = self._cmd_v if fresh else 0.0
+        w = self._cmd_w if fresh else 0.0
+        v = max(-1.0, min(1.0, v))
+        w = max(-1.0, min(1.0, w))
+        pkt = bytearray(CMD.pack(0xAA, 0x55, self._cmd_seq & 0xFF,
+                                 int(round(v * 1000)), int(round(w * 1000)), 0, 0))
         pkt[-1] = xor8(pkt[:-1])
         self._cmd_seq += 1
         try:
@@ -182,6 +214,14 @@ class Stm32Publisher(Node):
                                    'ping 192.168.0.50, dan firewall (sudo ufw allow 5001/udp)')
 
     def _on_packet(self, p, stamp):
+        self.get_logger().info(
+            f"ENCODER | FL: {p['enc'][0]} | "
+            f"RL: {p['enc'][1]} | "
+            f"FR: {p['enc'][2]} | "
+            f"RR: {p['enc'][3]}",
+            throttle_duration_sec=1.0
+        )
+        
         self._publish_imu(p, stamp)
         self._publish_gps(p, stamp)
         self._publish_odom(p, stamp)

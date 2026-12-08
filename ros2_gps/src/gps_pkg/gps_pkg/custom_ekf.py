@@ -67,7 +67,13 @@ class CustomEKFNode(Node):
 
         self.last_time = self.get_clock().now()
 
-        # A. Kecepatan dari Odometri Dummy
+        self.last_odom_time = self.get_clock().now()
+
+        # True = pakai odometri roda; False = abaikan (untuk uji A/B di rosbag)
+        self.declare_parameter('use_odom', True)
+        self.use_odom = self.get_parameter('use_odom').value
+
+        # A. Kecepatan dari Odometri 
         self.sub_odom = self.create_subscription(
             Odometry, '/odom_roda', self.cb_odom, 10
         )
@@ -85,6 +91,7 @@ class CustomEKFNode(Node):
         # publish hasil ekf nya ke topic 
         self.pub_odom = self.create_publisher(Odometry, '/odometry/filtered', 10)
         self.pub_gps_filt = self.create_publisher(NavSatFix, '/gps/filtered', 10)
+        self.pub_heading = self.create_publisher(Float64, '/ekf/heading', 10)
 
         # Timer untuk siklus PREDIKSI EKF secara berkala
         self.timer = self.create_timer(1.0 / rate, self.prediction_step)
@@ -98,6 +105,9 @@ class CustomEKFNode(Node):
 
         if dt <= 0.0 or dt > 0.5:
             return
+        #kalau odometri tidak ada input selama 5 detik anggap robot diam
+        if (now - self.last_odom_time).nanoseconds * 1e-9 > 0.5:
+            self.v = 0.0
 
         theta = self.x[2, 0]
 
@@ -213,7 +223,8 @@ class CustomEKFNode(Node):
 
     def cb_odom(self, msg: Odometry):
         # Update kecepatan maju linier (v) dari odometri roda
-        self.v = msg.twist.twist.linear.x
+        self.v = msg.twist.twist.linear.x if self.use_odom else 0.0
+        self.last_odom_time = self.get_clock().now()
 
     def publish_estimates(self, stamp):
         px = float(self.x[0, 0])
@@ -246,6 +257,11 @@ class CustomEKFNode(Node):
             gps_msg.latitude = self.origin_lat + (py / 110574.0)
             gps_msg.longitude = self.origin_lon + (px / (111320.0 * math.cos(math.radians(self.origin_lat))))
             self.pub_gps_filt.publish(gps_msg)
+
+            # publish_estimates, setelah self.pub_odom.publish(odom_msg)
+            h = Float64()
+            h.data = (90.0 - math.degrees(yaw)) % 360.0     # ENU -> heading kompas (0 = utara, CW)
+            self.pub_heading.publish(h)
 
 
 def main(args=None):
