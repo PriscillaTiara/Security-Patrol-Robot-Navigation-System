@@ -8,15 +8,15 @@ The repository is organized into the STM32 firmware, a host-side PC controller, 
 
 ```mermaid
 flowchart LR
-  GNSS[MicroAir M10G] --> MCU[STM32F407]
-  IMU[BNO08X] --> MCU
-  ENC[Four wheel encoders] --> MCU
-  MCU <-->|W5500 Ethernet / UDP| PC[Ubuntu PC]
-  PC --> BR[ROS 2 readserial]
-  BR --> TOPICS[/gps/fix · /imu/data_raw · /odom_roda]
-  TOPICS --> EKF[Custom EKF]
-  EKF --> OUT[/odometry/filtered · /gps/filtered]
-  OUT --> GUI[PyQt5 + Leaflet GUI]
+  GNSS["MicroAir M10G"] --> MCU["STM32F407"]
+  IMU["BNO08X"] --> MCU
+  ENC["Four wheel encoders"] --> MCU
+  MCU <-->|"W5500 Ethernet / UDP"| PC["Ubuntu PC"]
+  PC --> BR["ROS 2 readserial"]
+  BR --> TOPICS["/gps/fix · /imu/data_raw · /odom_roda"]
+  TOPICS --> EKF["Custom EKF"]
+  EKF --> OUT["/odometry/filtered · /gps/filtered"]
+  OUT --> GUI["PyQt5 + Leaflet GUI"]
 ```
 
 ## Main parts
