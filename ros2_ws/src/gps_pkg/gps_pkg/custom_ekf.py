@@ -25,8 +25,10 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import NavSatFix, Imu
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import Odometry, Path
+from geometry_msgs.msg import PoseStamped, TransformStamped
 from std_msgs.msg import Float64
+from tf2_ros import TransformBroadcaster
 
 
 def normalize_angle(angle):
@@ -41,12 +43,20 @@ def normalize_angle(angle):
 class CustomEKFNode(Node):
     def __init__(self):
         super().__init__('custom_ekf_node')
-        self.declare_parameter('pos_var', 16.0)     # Kovariansi GPS R (meter^2)
-        self.declare_parameter('yaw_var', 0.1)     # Kovariansi Kompas R (rad^2)
+        self.declare_parameter('pos_var', 16.0)     # Kovariansi GPS R fallback (meter^2)
+        self.declare_parameter('pos_cov_scale', 1.0) # Faktor pengali kovariansi GPS
+        self.declare_parameter('yaw_var', 0.015)    # Kovariansi Kompas R (rad^2)
         self.declare_parameter('predict_rate', 20.0) # Frekuensi Prediksi (Hz)
+        self.declare_parameter('q_xy_rate', 0.8)    # Process noise rate posisi (m^2/s)
+        self.declare_parameter('q_yaw_rate', 0.1)   # Process noise rate yaw (rad^2/s)
+        self.declare_parameter('odom_scale', 1.0)   # Skala tambahan jika /odom_roda belum dikalibrasi
 
         self.pos_var = self.get_parameter('pos_var').value
+        self.pos_cov_scale = self.get_parameter('pos_cov_scale').value
         self.yaw_var = self.get_parameter('yaw_var').value
+        self.q_xy_rate = self.get_parameter('q_xy_rate').value
+        self.q_yaw_rate = self.get_parameter('q_yaw_rate').value
+        self.odom_scale = self.get_parameter('odom_scale').value
         rate = self.get_parameter('predict_rate').value
 
         self.x = np.zeros((3, 1))
@@ -54,19 +64,17 @@ class CustomEKFNode(Node):
         # Matriks Kovariansi Error Estimasi (P)
         self.P = np.diag([1.0, 1.0, 0.1])
 
-        # Matriks Noise Proses (Q) - Seberapa besar ketidakpastian model gerak
-        self.Q = np.diag([0.05, 0.05, 0.01])
-
         # Input kontrol terakhir
         self.v = 0.0       # linear velocity (m/s)
         self.omega = 0.0   # angular velocity (rad/s)
+        self._yaw_initialized = False
 
         # Referensi Titik Awal GPS (Origin ENU)
         self.origin_lat = None
         self.origin_lon = None
 
         self.last_time = self.get_clock().now()
-
+        self._start_time = self.last_time
         self.last_odom_time = self.get_clock().now()
 
         # True = pakai odometri roda; False = abaikan (untuk uji A/B di rosbag)
@@ -92,6 +100,13 @@ class CustomEKFNode(Node):
         self.pub_odom = self.create_publisher(Odometry, '/odometry/filtered', 10)
         self.pub_gps_filt = self.create_publisher(NavSatFix, '/gps/filtered', 10)
         self.pub_heading = self.create_publisher(Float64, '/ekf/heading', 10)
+        self.pub_path = self.create_publisher(Path, '/ekf/path', 10)
+        self.tf_broadcaster = TransformBroadcaster(self)
+
+        self.path_msg = Path()
+        self.path_msg.header.frame_id = 'odom'
+        self._last_path_pos = None
+        self._path_pub_tick = 0
 
         # Timer untuk siklus PREDIKSI EKF secara berkala
         self.timer = self.create_timer(1.0 / rate, self.prediction_step)
@@ -110,13 +125,14 @@ class CustomEKFNode(Node):
             self.v = 0.0
 
         theta = self.x[2, 0]
+        v_eff = self.v * self.odom_scale
 
         # Model Kinematika Unicycle:
         # px(k)    = px(k-1) + v * cos(theta) * dt
         # py(k)    = py(k-1) + v * sin(theta) * dt
         # theta(k) = theta(k-1) + omega * dt
-        self.x[0, 0] += self.v * math.cos(theta) * dt
-        self.x[1, 0] += self.v * math.sin(theta) * dt
+        self.x[0, 0] += v_eff * math.cos(theta) * dt
+        self.x[1, 0] += v_eff * math.sin(theta) * dt
         self.x[2, 0] = normalize_angle(self.x[2, 0] + self.omega * dt)
 
         # Matriks Jacobian dari Model Kinematika (F = df/dx):
@@ -124,13 +140,23 @@ class CustomEKFNode(Node):
         # [ 0,  1,  v*cos(theta)*dt ]
         # [ 0,  0,         1        ]
         F = np.array([
-            [1.0, 0.0, -self.v * math.sin(theta) * dt],
-            [0.0, 1.0,  self.v * math.cos(theta) * dt],
+            [1.0, 0.0, -v_eff * math.sin(theta) * dt],
+            [0.0, 1.0,  v_eff * math.cos(theta) * dt],
             [0.0, 0.0,  1.0]
         ])
 
+        # Skalakan Q dengan dt; kunci posisi (ZUPT-like) saat robot diam setelah 5 detik awal
+        elapsed_start = (now - self._start_time).nanoseconds * 1e-9
+        is_stationary = (abs(v_eff) < 0.02) and (abs(self.omega) < 0.03)
+        xy_factor = 0.0005 if (is_stationary and elapsed_start > 5.0) else 1.0
+        Q = np.diag([
+            self.q_xy_rate * dt * xy_factor,
+            self.q_xy_rate * dt * xy_factor,
+            self.q_yaw_rate * dt,
+        ])
+
         # Update Kovariansi Prediksi: P = F * P * F^T + Q
-        self.P = F @ self.P @ F.T + self.Q
+        self.P = F @ self.P @ F.T + Q
 
         # Publish hasil secara periodik
         self.publish_estimates(now)
@@ -161,7 +187,7 @@ class CustomEKFNode(Node):
         ])
 
         # Matriks Kovariansi Pengukuran GPS (R)
-        cov_val = msg.position_covariance[0] if msg.position_covariance[0] > 0 else self.pos_var
+        cov_val = (msg.position_covariance[0] if msg.position_covariance[0] > 0 else self.pos_var) * self.pos_cov_scale
 
         # --- RUMUS STANDAR KALMAN FILTER UPDATE ---
         # 1. Inovasi (Residual): y = z - H * x
@@ -207,6 +233,11 @@ class CustomEKFNode(Node):
             1.0 - 2.0 * (q.y * q.y + q.z * q.z)
         )
 
+        if not self._yaw_initialized:
+            self.x[2, 0] = yaw_meas
+            self._yaw_initialized = True
+            return
+
         # Pengukuran Kompas: z = [yaw]
         z = np.array([[yaw_meas]])
         H = np.array([[0.0, 0.0, 1.0]])
@@ -230,10 +261,13 @@ class CustomEKFNode(Node):
         px = float(self.x[0, 0])
         py = float(self.x[1, 0])
         yaw = float(self.x[2, 0])
+        stamp_msg = stamp.to_msg()
+        qz = math.sin(yaw / 2.0)
+        qw = math.cos(yaw / 2.0)
 
         # 1. Publish /odometry/filtered
         odom_msg = Odometry()
-        odom_msg.header.stamp = stamp.to_msg()
+        odom_msg.header.stamp = stamp_msg
         odom_msg.header.frame_id = 'odom'
         odom_msg.child_frame_id = 'base_link'
         odom_msg.pose.pose.position.x = px
@@ -241,16 +275,51 @@ class CustomEKFNode(Node):
         odom_msg.pose.pose.position.z = 0.0
 
         # Euler Yaw -> Quaternion
-        odom_msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
-        odom_msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        odom_msg.pose.pose.orientation.z = qz
+        odom_msg.pose.pose.orientation.w = qw
         odom_msg.twist.twist.linear.x = self.v
         odom_msg.twist.twist.angular.z = self.omega
         self.pub_odom.publish(odom_msg)
 
+        # 1b. Publish TF odom -> base_link (untuk RViz2 / Mapviz)
+        tf_msg = TransformStamped()
+        tf_msg.header.stamp = stamp_msg
+        tf_msg.header.frame_id = 'odom'
+        tf_msg.child_frame_id = 'base_link'
+        tf_msg.transform.translation.x = px
+        tf_msg.transform.translation.y = py
+        tf_msg.transform.translation.z = 0.0
+        tf_msg.transform.rotation.z = qz
+        tf_msg.transform.rotation.w = qw
+        self.tf_broadcaster.sendTransform(tf_msg)
+
+        # 1c. Publish /ekf/path (garis trajectory di RViz2)
+        self.path_msg.header.stamp = stamp_msg
+        moved = (
+            self._last_path_pos is None
+            or math.hypot(px - self._last_path_pos[0], py - self._last_path_pos[1]) >= 0.05
+        )
+        if moved:
+            pose = PoseStamped()
+            pose.header.stamp = stamp_msg
+            pose.header.frame_id = 'odom'
+            pose.pose.position.x = px
+            pose.pose.position.y = py
+            pose.pose.orientation.z = qz
+            pose.pose.orientation.w = qw
+            self.path_msg.poses.append(pose)
+            if len(self.path_msg.poses) > 20000:
+                self.path_msg.poses.pop(0)
+            self._last_path_pos = (px, py)
+
+        self._path_pub_tick += 1
+        if moved or (self._path_pub_tick % 10 == 0):
+            self.pub_path.publish(self.path_msg)
+
         # 2. Publish /gps/filtered (untuk plot_bag.py)
         if self.origin_lat is not None:
             gps_msg = NavSatFix()
-            gps_msg.header.stamp = stamp.to_msg()
+            gps_msg.header.stamp = stamp_msg
             gps_msg.header.frame_id = 'gps_link'
             gps_msg.status.status = 0
             # Konversi kembali meter lokal -> Latitude, Longitude

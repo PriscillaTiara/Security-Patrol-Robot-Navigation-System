@@ -5,7 +5,8 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from launch.conditions import IfCondition  
+from launch.conditions import IfCondition
+
 
 def static_tf(child):
     return Node(
@@ -18,16 +19,16 @@ def static_tf(child):
                    '--child-frame-id', child],
     )
 
+
 def generate_launch_description():
     default_params = os.path.join(
         get_package_share_directory('gps_pkg'), 'config', 'ekf.yaml')
 
     params_file = LaunchConfiguration('params_file')
-    use_dummy = LaunchConfiguration('use_dummy')  
 
     return LaunchDescription([
         DeclareLaunchArgument('params_file', default_value=default_params),
-        DeclareLaunchArgument('use_dummy', default_value='false'),  
+        # DeclareLaunchArgument('use_dummy', default_value='false'),
         static_tf('imu_link'),
         static_tf('gps_link'),
         static_tf('compass_link'),
@@ -37,7 +38,15 @@ def generate_launch_description():
             executable='readserial',
             name='sensor_bridge_node',
             output='screen',
-            parameters=[{'port': '/dev/ttyACM0', 'baudrate': 115200}],
+            parameters=[{
+                'stm_ip': '192.168.0.50',   # IP STM32 tujuan paket CMD (UDP port 5000)
+                'wheel_radius': 0.1365,     # radius ban: diameter 27.3 cm / 2 = 0.1365 m
+                'track_width': 0.53,        # jarak antar roda kiri-kanan (meter)
+                'enc_cpr': 537.6,           
+                'odom_scale': 1.55,
+                'yaw_offset_deg': 90.0,     
+                'yaw_sign': 1.0,            # 1.0 jika CCW positif, -1.0 jika arah terbalik
+            }],
         ),
 
         Node(
@@ -58,22 +67,20 @@ def generate_launch_description():
                 ('imu', '/imu/data_raw'),
                 ('gps/fix', '/gps/fix'),
                 ('odometry/filtered', '/odometry/filtered'),
-            ]  
-        ),     
-
-        Node(
-            package='gps_pkg',
-            executable='odomdummy',
-            name='odomdummy',
-            output='screen',
-            parameters=[{
-                'distance+': 600.0,
-                'v_max': 0.3,
-                'auto_start': 15.0,
-            }],
-            
-            condition=IfCondition(use_dummy),
+            ],
         ),
+
+        # Node(
+        #     package='gps_pkg',
+        #     executable='odomdummy',
+        #     name='odomdummy',
+        #     output='screen',
+        #     parameters=[{
+        #         'distance+': 600.0,          # <- cek, lihat catatan 2
+        #         'v_max': 0.3,
+        #         'auto_start': 15.0,
+        #     }],
+        # ),
 
         Node(
             package='gps_pkg',
@@ -81,5 +88,27 @@ def generate_launch_description():
             name='GPSNode',
             output='screen',
         ),
-        
+
+        Node(
+            package='joy',
+            executable='joy_node',
+            name='joy_node',
+            output='screen',
+            parameters=[{
+                'device_id': 0,
+                'autorepeat_rate': 20.0,   
+            }],
+        ),
+
+        Node(
+            package='gps_pkg',
+            executable='quaternion',
+            name='heading_truth_node',
+            output='screen',
+            parameters=[{
+                'yaw_offset_deg': 90.0,
+                'invert_yaw': True,
+                'wrap_360': True,
+            }],
+        ),
     ])

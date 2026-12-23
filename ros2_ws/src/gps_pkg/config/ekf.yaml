@@ -34,7 +34,7 @@ ekf_filter_node:
     odom0_differential: false
     odom0_relative: false
     odom0_queue_size: 10
-    odom0_pose_rejection_threshold: 3.0 # diperketat agar lebih galak menolak outlier GPS
+    odom0_pose_rejection_threshold: 5.0 # diperketat agar menolak outlier GPS ekstrem
 
     # ODOMETRI DUMMY: cuma kecepatan maju (vx)
     odom1: /odom_roda
@@ -51,8 +51,8 @@ ekf_filter_node:
     # Menentukan seberapa cepat filter mengizinkan state berubah.
     # Nilai x dan y diset 0.005 (lebih kecil agar jalur lebih mulus dan tidak liar mengikuti GPS)
     process_noise_covariance:
-      [0.005, 0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
-       0.0,   0.005, 0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+      [0.01,  0.0,   0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+       0.0,   0.01,  0.0,  0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
        0.0,   0.0,   0.06, 0.0,  0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
        0.0,   0.0,   0.0,  0.03, 0.0,  0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
        0.0,   0.0,   0.0,  0.0,  0.03, 0.0,   0.0,   0.0,   0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,

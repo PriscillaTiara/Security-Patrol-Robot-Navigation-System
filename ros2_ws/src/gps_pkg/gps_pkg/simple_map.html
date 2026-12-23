@@ -1,0 +1,41 @@
+
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>GPS Map</title>
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+          <style> body { margin: 0; } #map { width: 100%; height: 100vh; } </style>
+        </head>
+        <body>
+          <div id="map"></div>
+          <script>
+            // Inisialisasi Map
+            var map = L.map('map').setView([1.118489, 104.048447], 18);
+            
+            // Load Peta (Butuh Internet)
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 20,
+              attribution: '© OpenStreetMap'
+            }).addTo(map);
+
+            // Buat Custom Icon (Warna sesuai mode)
+            var markerIcon = new L.Icon({
+                iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/markers/marker-icon-2x-red.png',
+                shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+                iconSize: [25, 41],
+                iconAnchor: [12, 41],
+                popupAnchor: [1, -34],
+                shadowSize: [41, 41]
+            });
+
+            // Tambah Marker
+            L.marker([1.118489, 104.048447], {icon: markerIcon}).addTo(map)
+              .bindPopup("<b>RAW DATA</b><br>Lat: 1.118489<br>Lon: 104.048447")
+              .openPopup();
+          </script>
+        </body>
+        </html>
+        

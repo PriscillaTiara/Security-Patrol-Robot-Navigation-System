@@ -7,6 +7,16 @@ setup(
     name=package_name,
     version='0.0.0',
     packages=[package_name],
+    package_data={
+        package_name: ['tracking_map.html'] + [
+            path[len(package_name) + 1:]
+            for path in (
+                glob(os.path.join(package_name, 'leaflet', '**', '*'), recursive=True)
+                + glob(os.path.join(package_name, 'tiles', '**', '*'), recursive=True)
+            )
+            if os.path.isfile(path)
+        ],
+    },
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
@@ -24,25 +34,11 @@ setup(
     entry_points={
         'console_scripts': [
             'heading = gps_pkg.heading:main',
-            'gps_path = gps_pkg.gps_path:main',
-            'ekf_path = gps_pkg.ekf_path:main',
-            'dualmap = gps_pkg.dualmap:main',
-            'maf = gps_pkg.maf:main',
             'readserial = gps_pkg.readserial:main',
-            'filter = gps_pkg.filter:main',
             'mappp = gps_pkg.mappp:main',
             'quaternion = gps_pkg.quaternion:main',
-            'heading_tilt = gps_pkg.heading_tilt:main',
-            'full = gps_pkg.full:main',
-            'serial_splitter = gps_pkg.serial_splitter:main',
-            'wiliserial = gps_pkg.wiliserial:main',
-            'wilifilter = gps_pkg.wilifilter:main',
-            'wiliquaternion = gps_pkg.wiliquaternion:main',
-            'wilimap = gps_pkg.wilimap:main',
-            'wilifull= gps_pkg.wilifull:main',
-            'wilisplitter = gps_pkg.wilisplitter:main',
-            'odomdummy = gps_pkg.odomdummy:main',
             'custom_ekf = gps_pkg.custom_ekf:main',
+            'gps_csv_logger = gps_pkg.gps_csv_logger:main',
         ],
     },
 )

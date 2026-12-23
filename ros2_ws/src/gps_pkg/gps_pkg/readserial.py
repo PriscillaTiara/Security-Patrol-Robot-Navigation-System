@@ -5,6 +5,7 @@ Versi sederhana: HANYA menerima telemetri STM32 (UDP port 5001) lalu mem-publish
 
   /gps/fix        sensor_msgs/NavSatFix   lat, lon (+ kovarians dari HDOP)
   /gps/hdop       std_msgs/Float32        HDOP
+  /gps/satellites std_msgs/Int32          jumlah satelit (numSV)
   /imu/data_raw   sensor_msgs/Imu         accel, gyro, orientasi dari BNO08x
   /odom_roda      nav_msgs/Odometry       odometry dari encoder (butuh wheel_radius & track_width)
 
@@ -22,7 +23,7 @@ import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Imu, NavSatFix, NavSatStatus
-from std_msgs.msg import Float32
+from std_msgs.msg import Float32, Int32
 from sensor_msgs.msg import Joy
 
 G = 9.80665
@@ -37,6 +38,7 @@ assert TELEM.size == 77 and CMD.size == 9
 
 FLAG_IMU_OK = 0x01
 FLAG2_GPS_OK = 0x01
+FLAG2_MAG_OK = 0x04    # imu[3] berisi yawMagDeg x100 dari Rotation Vector 0x05
 
 
 def xor8(data):
@@ -121,8 +123,11 @@ class Stm32Publisher(Node):
         self.declare_parameter('wheel_radius', 0.1365)       # radius ban
         self.declare_parameter('track_width', 0.53)           # meter (kiri-kanan), WAJIB diisi
         self.declare_parameter('enc_cpr', 7.0 * 4.0 * 19.2)  # hitungan per putaran roda (config.h = 537.6)
+        self.declare_parameter('odom_scale', 1.55)           # faktor kalibrasi kecepatan/jarak odometri roda
         self.declare_parameter('yaw_sign', 1.0)
-        self.declare_parameter('yaw_offset_deg', 77.0)
+        self.declare_parameter('yaw_offset_deg', 90.0)
+        self.declare_parameter('mag_yaw_sign', 1.0)
+        self.declare_parameter('mag_yaw_offset_deg', 0.0)
         self.declare_parameter('pos_var', 32.0)              # kovarians GPS cadangan
         self.declare_parameter('frame_gps', 'gps_link')
         self.declare_parameter('frame_imu', 'imu_link')
@@ -135,7 +140,10 @@ class Stm32Publisher(Node):
 
         self.pub_gps = self.create_publisher(NavSatFix, '/gps/fix', 10)
         self.pub_hdop = self.create_publisher(Float32, '/gps/hdop', 10)
+        self.pub_sat = self.create_publisher(Int32, '/gps/satellites', 10)
         self.pub_imu = self.create_publisher(Imu, '/imu/data_raw', 10)
+        self.pub_imu_mag = self.create_publisher(Imu, '/imu/data_mag', 10)
+        self.pub_heading_mag = self.create_publisher(Float32, '/compass/heading_mag', 10)
         self.pub_odom = self.create_publisher(Odometry, '/odom_roda', 10)
 
         port = self.get_parameter('telem_port').value
@@ -237,13 +245,14 @@ class Stm32Publisher(Node):
         msg.linear_acceleration.x = r[0] / IMU_ACCEL_LSB_PER_G * G
         msg.linear_acceleration.y = r[1] / IMU_ACCEL_LSB_PER_G * G
         msg.linear_acceleration.z = r[2] / IMU_ACCEL_LSB_PER_G * G
+        yaw_sign = self.get_parameter('yaw_sign').value
         msg.angular_velocity.x = math.radians(r[4] / IMU_GYRO_LSB_PER_DPS)
         msg.angular_velocity.y = math.radians(r[5] / IMU_GYRO_LSB_PER_DPS)
-        msg.angular_velocity.z = math.radians(r[6] / IMU_GYRO_LSB_PER_DPS)
+        msg.angular_velocity.z = yaw_sign * math.radians(r[6] / IMU_GYRO_LSB_PER_DPS)
 
         roll = math.radians(p['att'][0] / 100.0)
         pitch = math.radians(p['att'][1] / 100.0)
-        yaw = math.radians(self.get_parameter('yaw_sign').value * p['att'][2] / 100.0 +
+        yaw = math.radians(yaw_sign * p['att'][2] / 100.0 +
                            self.get_parameter('yaw_offset_deg').value)
         yaw = math.atan2(math.sin(yaw), math.cos(yaw))
         qx, qy, qz, qw = quat_from_rpy(roll, pitch, yaw)
@@ -260,15 +269,53 @@ class Stm32Publisher(Node):
         msg.linear_acceleration_covariance[8] = 0.1
         self.pub_imu.publish(msg)
 
-    # ---------------------------------------------------------------- GPS (lat, lon, HDOP)
+        # Jika STM32 juga mengirim yaw Rotation Vector (0x05 / magnetometer) di imu[3]
+        if p['flags2'] & FLAG2_MAG_OK:
+            mag_sign = self.get_parameter('mag_yaw_sign').value
+            mag_off = self.get_parameter('mag_yaw_offset_deg').value
+            yaw_mag = math.radians(mag_sign * (r[3] / 100.0) + mag_off)
+            yaw_mag = math.atan2(math.sin(yaw_mag), math.cos(yaw_mag))
+
+            mag_msg = Imu()
+            mag_msg.header = msg.header
+            mag_msg.linear_acceleration = msg.linear_acceleration
+            mag_msg.angular_velocity = msg.angular_velocity
+            mag_msg.angular_velocity.z = mag_sign * math.radians(r[6] / IMU_GYRO_LSB_PER_DPS)
+            mqx, mqy, mqz, mqw = quat_from_rpy(roll, pitch, yaw_mag)
+            mag_msg.orientation.x = mqx
+            mag_msg.orientation.y = mqy
+            mag_msg.orientation.z = mqz
+            mag_msg.orientation.w = mqw
+            mag_msg.orientation_covariance = msg.orientation_covariance
+            mag_msg.angular_velocity_covariance = msg.angular_velocity_covariance
+            mag_msg.linear_acceleration_covariance = msg.linear_acceleration_covariance
+            self.pub_imu_mag.publish(mag_msg)
+
+            h_mag = Float32()
+            h_mag.data = float((90.0 - math.degrees(yaw_mag)) % 360.0)
+            self.pub_heading_mag.publish(h_mag)
+
+    # ---------------------------------------------------------------- GPS (lat, lon, HDOP, satelit)
     def _publish_gps(self, p, stamp):
         # STM32 kirim 10 Hz, GPS 5 Hz: publish hanya kalau gps_seq berubah (ada data GPS baru)
         if p['gps_seq'] == self._last_gps_seq:
             return
         self._last_gps_seq = p['gps_seq']
-        if not (p['flags2'] & FLAG2_GPS_OK):          # belum fix 3D -> tidak publish
-            return
+
         hdop = p['hdop100'] / 100.0 if p['hdop100'] > 0 else None
+
+        # Tetap publish jumlah satelit & HDOP meskipun belum 3D fix agar sinyal drop terekam
+        sat_msg = Int32()
+        sat_msg.data = int(p['nsv'])
+        self.pub_sat.publish(sat_msg)
+
+        if hdop is not None:
+            h = Float32()
+            h.data = float(hdop)
+            self.pub_hdop.publish(h)
+
+        if not (p['flags2'] & FLAG2_GPS_OK):          # belum fix 3D -> tidak publish /gps/fix
+            return
         hacc = p['hacc_dm'] / 10.0
 
         msg = NavSatFix()
@@ -286,11 +333,6 @@ class Stm32Publisher(Node):
         msg.position_covariance_type = NavSatFix.COVARIANCE_TYPE_DIAGONAL_KNOWN
         self.pub_gps.publish(msg)
 
-        if hdop is not None:
-            h = Float32()
-            h.data = float(hdop)
-            self.pub_hdop.publish(h)
-
     # ---------------------------------------------------------------- odometry roda
     def _publish_odom(self, p, stamp):
         radius = self.get_parameter('wheel_radius').value
@@ -299,7 +341,8 @@ class Stm32Publisher(Node):
             self.get_logger().warn('wheel_radius / track_width belum diisi, /odom_roda tidak dipublish',
                                    throttle_duration_sec=10.0)
             return
-        res = self.odom.update(p['enc'], p['tick_ms'], radius, track, self.get_parameter('enc_cpr').value)
+        odom_scale = self.get_parameter('odom_scale').value
+        res = self.odom.update(p['enc'], p['tick_ms'], radius * odom_scale, track, self.get_parameter('enc_cpr').value)
         if res is None:
             return
         v, w = res
