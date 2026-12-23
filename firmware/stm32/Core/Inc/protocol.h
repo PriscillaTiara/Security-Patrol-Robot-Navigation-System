@@ -17,14 +17,14 @@
 
 /* flags telemetri */
 #define TELEM_FLAG_IMU_OK      0x01
-#define TELEM_FLAG_CMD_ACTIVE  0x02    /* perintah dari PC masih segar (belum timeout) */
+#define TELEM_FLAG_CMD_ACTIVE  0x02    /* perintah dari PC masih segar (belum timeout	) */
 #define TELEM_FLAG_LINK_UP     0x04    /* link PC tersambung (USB terenumerasi / kabel Ethernet) */
 #define TELEM_FLAG_DIAG        0x08    /* firmware sedang dalam mode tes kanal */
 #define TELEM_FLAG_ACS_OK      0x10    /* sensor arus ACS758 (PC2/PC3) siap dibaca */
 #define TELEM_FLAG_TILT        0x20    /* robot miring melebihi batas -> motor ditahan berhenti */
 #define TELEM_FLAG_IMPACT      0x40    /* lonjakan percepatan (benturan) baru saja terdeteksi */
 #define TELEM_FLAG_HOLD        0x80    /* heading hold aktif (robot menjaga arah lurus) */
-
+#define TELEM_FLAG2_HDOP_VALID 0x02
 /* flags2 telemetri */
 #define TELEM_FLAG2_GPS_OK     0x01    /* fix 3D valid */
 

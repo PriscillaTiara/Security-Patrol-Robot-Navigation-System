@@ -42,7 +42,7 @@ static const PwmGroup kGroup[NUM_WHEEL] = {
     { &htim3,  TIM_CHANNEL_1, TIM_CHANNEL_2 }, /* FL: PA6 / PA7 */
     { &htim2,  TIM_CHANNEL_1, TIM_CHANNEL_4 }, /* RL: PA5 / PA3 */
     { &htim4,  TIM_CHANNEL_1, TIM_CHANNEL_2 }, /* FR: PD12 / PD13 */
-    { &htim12, TIM_CHANNEL_1, TIM_CHANNEL_2 }  /* RR: PB14 / PB15 */
+    { &htim12, TIM_CHANNEL_1, TIM_CHANNEL_2 }  /* RR: PB14 / P B15 */
 };
 
 static Motor g_motor[NUM_WHEEL] = {
@@ -143,11 +143,12 @@ static float holdCorrRpm(float targetYawDeg)
 /* Ubah perintah v,w (-1..+1) menjadi target RPM kiri dan kanan.
  * Konvensi GitHub: l=v-w, r=v+w. Urutan roda: FL, RL, FR, RR.
  */
-static void computeTargets(float &targetLeft, float &targetRight)
+static void computeTargets(float &targetLeft, float &targetRight, bool &isTurning)
 {
     targetLeft = 0.0f;
     targetRight = 0.0f;
     g_holdActive = false;
+    isTurning = false;
 
     float left = g_cmdV - g_cmdW;
     float right = g_cmdV + g_cmdW;
@@ -178,8 +179,10 @@ static void computeTargets(float &targetLeft, float &targetRight)
     }
 #endif
 
-    targetLeft = left * RPM_TARGET;
-    targetRight = right * RPM_TARGET;
+    const float rpmTgt = straight ? RPM_TARGET : RPM_TARGET_TURN;
+    targetLeft  = left  * rpmTgt;
+    targetRight = right * rpmTgt;
+    isTurning   = !straight;
 
 #if HEADING_HOLD_ENABLE
     if (straight && g_imOk) {
@@ -196,7 +199,6 @@ static void computeTargets(float &targetLeft, float &targetRight)
     }
 #endif
 }
-
 /* Update count dan RPM setiap PID_PERIOD_MS menggunakan rolling window.
  * Selisih unsigned 32-bit membuat delta tetap benar saat counter int32 wrap.
  */
@@ -241,7 +243,11 @@ static void pidStep(float dtSeconds)
 {
     float targetLeft = 0.0f;
     float targetRight = 0.0f;
-    computeTargets(targetLeft, targetRight);
+    bool isTurning = false;
+    computeTargets(targetLeft, targetRight, isTurning);
+
+    const int32_t capPwm = isTurning ? PWM_TURN_MAX : PWM_LINEAR_MAX;
+    const float   maxOut = (float)((capPwm < PID_OUT_MAX) ? capPwm : PID_OUT_MAX);
 
     const float target[NUM_WHEEL] = {
         targetLeft, targetLeft, targetRight, targetRight
@@ -272,8 +278,8 @@ static void pidStep(float dtSeconds)
         if (integralNew < -PID_I_MAX) { integralNew = -PID_I_MAX; }
 
         const float output = kFf[i] * t + kKp[i] * error + integralNew;
-        const float lower = (direction > 0) ? 0.0f : -(float)PID_OUT_MAX;
-        const float upper = (direction > 0) ? (float)PID_OUT_MAX : 0.0f;
+        const float lower = (direction > 0) ? 0.0f : -maxOut;
+        const float upper = (direction > 0) ? maxOut : 0.0f;
 
         float saturated = output;
         if (saturated > upper) { saturated = upper; }
@@ -290,7 +296,6 @@ static void pidStep(float dtSeconds)
         g_motor[i].drive(g_pwm[i]);
     }
 }
-
 /* Bersihkan state PID. Motor dihentikan terpisah oleh stopNow() saat failsafe/tilt. */
 static void pidIdle(void)
 {

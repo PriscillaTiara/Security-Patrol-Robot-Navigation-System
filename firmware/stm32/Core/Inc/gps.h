@@ -23,6 +23,8 @@ struct GpsData {
     float    courseDeg;   /* arah gerak 0..360 (hanya berarti saat bergerak) */
     float    hAccM;       /* perkiraan akurasi horizontal (m) */
     float    pDop;
+    float    hDop;
+    bool	 hDopValid;
     uint16_t year;
     uint8_t  month, day, hour, minute, second;   /* UTC */
     uint32_t iTOW;
@@ -30,13 +32,31 @@ struct GpsData {
 
 class Gps {
 public:
-    Gps() : rxCount_(0), pktCount_(0), badCsum_(0), lastPvt_(0), st_(0), len_(0), idx_(0), ckA_(0), ckB_(0), cls_(0), id_(0), started_(false) {
-        d_ = GpsData();
-    }
+	Gps() : rxCount_(0),
+	        pktCount_(0),
+	        badCsum_(0),
+	        lastPvt_(0),
+	        lastDop_(0),
+	        st_(0),
+	        len_(0),
+	        idx_(0),
+	        ckA_(0),
+	        ckB_(0),
+	        cls_(0),
+	        id_(0),
+	        started_(false)
+	{
+	    d_ = GpsData();
+	}
 
     bool     begin();                         /* mulai penerimaan UART4 (interrupt) */
     void     update();                        /* panggil sesering mungkin dari loop */
     bool     hasData() const { return started_ && pktCount_ > 0 && (HAL_GetTick() - lastPvt_) < GPS_TIMEOUT_MS; }
+    bool hasHDOP() const {
+        return started_ &&
+               d_.hDopValid &&
+               (HAL_GetTick() - lastDop_) < GPS_TIMEOUT_MS;
+    }
     bool     hasFix()  const { return hasData() && d_.fixOk && d_.fixType >= 3; }
     const GpsData &data() const { return d_; }
     uint32_t bytes()   const { return rxCount_; }    /* diagnosa: total byte diterima */
@@ -46,6 +66,8 @@ public:
 private:
     void feed(uint8_t b);
     void parsePvt(const uint8_t *p);
+    void parseDop(const uint8_t *p);
+    uint32_t lastDop_;
 
     GpsData  d_;
     uint32_t rxCount_, pktCount_, badCsum_, lastPvt_;

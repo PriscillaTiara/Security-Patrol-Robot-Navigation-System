@@ -27,21 +27,24 @@
 
 /* ===================== PWM ===================== */
 
-#define PWM_MAX                 4080
+#define PWM_MAX                 1560
 #define DIAG_PWM                960
+#define PWM_LINEAR_MAX          1000    /* batas PWM khusus jalan lurus */
+#define PWM_TURN_MAX            1350    /* batas PWM khusus belok */
 
 /*
  * Kompatibilitas sementara dengan app.cpp lama.
  * Akan tidak diperlukan setelah migrasi wheel RPM PID.
  */
-#define DRIVE_MAX_LINEAR_PWM    1000
-#define DRIVE_MAX_TURN_PWM      900
+#define DRIVE_MAX_LINEAR_PWM    900
+#define DRIVE_MAX_TURN_PWM      960
 
 /* ===================== TARGET RPM & PID 4 RODA ===================== */
 
 #define RPM_TARGET              100.0f
+#define RPM_TARGET_TURN         110.0f  /* target RPM belok */
 
-#define MANUAL_FIXED_SPEED      1
+#define MANUAL_FIXED_SPEED      0 		/*ubah ke 1 kalau mau nyentak */
 #define MANUAL_DEADZONE         0.15f
 
 #define AUTO_STOP_ON_IMPACT     1
